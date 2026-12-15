@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buffonsches Nadelproblem</title>
+<style>
+  :root {
+    --blau: #344A9A; --blau-hell: #e9ecf6; --text: #1c1f26; --schwach: #4b5563; --grund: #f6f7fb;
+    --kachel: #ffffff; --rahmen: #dfe3ee; --schatten: 0 1px 3px rgba(0, 0, 40, .08);
+    --gut: #1f7a3f; --schlecht: #b42318; --akzent2: #c2410c; --linie: #9aa3b8;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --blau: #9fb2ff; --blau-hell: #232a45; --text: #e8eaf0; --schwach: #b4bac8; --grund: #12141a;
+      --kachel: #1b1e27; --rahmen: #2d313b; --schatten: none;
+      --gut: #5fd38a; --schlecht: #ff8a80; --akzent2: #ffb26b; --linie: #59607a;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--grund); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .kopf { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--kachel); border-bottom: 1px solid var(--rahmen); }
+  .kopf h1 { font-size: 18px; margin: 0; flex: 1 1 auto; }
+  .kopf h1 small { display: block; font-size: 13px; font-weight: 400; color: var(--schwach); }
+  .punkte { font-weight: 700; color: var(--blau); white-space: nowrap; text-align: right; }
+  .punkte small { display: block; font-weight: 400; color: var(--schwach); font-size: 12px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 10px 14px 32px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(270px, 1fr); gap: 10px; align-items: start; }
+  @media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  .karte { background: var(--kachel); border: 1px solid var(--rahmen); border-radius: 12px; padding: 8px 12px 10px; box-shadow: var(--schatten); }
+  .karte + .karte { margin-top: 10px; }
+  .karte h2 { font-size: 15px; margin: 0 0 6px; }
+  canvas { display: block; width: 100%; border-radius: 8px; touch-action: manipulation; }
+  #feld { aspect-ratio: 16 / 7; background: var(--grund); cursor: crosshair; }
+  #graph { aspect-ratio: 16 / 5.2; }
+  .werte { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 2px; font-size: 14px; }
+  .werte b { font-variant-numeric: tabular-nums; }
+  .gross { font-size: 20px; color: var(--blau); }
+  .reihe { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .knopf { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 6px 11px;
+    border-radius: 8px; border: 1px solid var(--rahmen); background: var(--kachel); color: var(--text); font: inherit;
+    font-size: 14px; font-weight: 600; cursor: pointer; }
+  .knopf:hover:not(:disabled) { border-color: var(--blau); }
+  .knopf.primaer { background: var(--blau); border-color: var(--blau); color: var(--kachel); }
+  .knopf[aria-pressed="true"] { background: var(--blau-hell); border-color: var(--blau); }
+  .knopf:disabled { opacity: .5; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--blau); outline-offset: 2px; }
+  label { font-size: 14px; display: block; }
+  input[type="range"] { width: 100%; accent-color: var(--blau); margin: 2px 0 4px; min-height: 28px; }
+  .frage { margin: 0 0 4px; font-size: 14px; }
+  .tipp { font-size: 22px; font-weight: 700; color: var(--blau); font-variant-numeric: tabular-nums; }
+  .meldung { min-height: 1.4em; margin: 6px 0 0; font-size: 14px; }
+  .meldung.gut { color: var(--gut); } .meldung.schlecht { color: var(--schlecht); }
+  .hinweis { color: var(--schwach); font-size: 13px; margin: 4px 0 0; }
+  .ziele { list-style: none; padding: 0; margin: 4px 0 0; font-size: 14px; }
+  .ziele li::before { content: "○ "; color: var(--schwach); }
+  .ziele li.erreicht::before { content: "● "; color: var(--gut); }
+  details.mathe { margin-top: 10px; }
+  details.mathe summary { font-weight: 700; cursor: pointer; min-height: 32px; font-size: 16px; }
+  details.mathe p, details.mathe li { max-width: 75ch; }
+  .formel { font-family: ui-serif, Georgia, serif; font-size: 17px; background: var(--blau-hell); padding: 4px 10px; border-radius: 6px; display: inline-block; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header class="kopf">
+  <h1><span data-t="titel"></span><small data-t="untertitel"></small></h1>
+  <div class="punkte" aria-live="polite"><span id="punkte"></span><small id="rekord"></small></div>
+</header>
+<main>
+  <div class="layout">
+    <section class="karte" aria-labelledby="h-feld">
+      <h2 id="h-feld" class="sr" data-t="feldTitel"></h2>
+      <canvas id="feld" role="img" tabindex="0" data-t-aria="feldAria"></canvas>
+      <div class="werte" aria-live="polite" aria-atomic="true">
+        <span><span data-t="nadeln"></span>: <b id="w-n">0</b></span>
+        <span><span data-t="treffer"></span>: <b id="w-h">0</b></span>
+        <span><span data-t="schaetzung"></span>: <b id="w-pi" class="gross">–</b></span>
+        <span><span data-t="fehler"></span>: <b id="w-f">–</b></span>
+      </div>
+      <canvas id="graph" role="img" data-t-aria="graphAria"></canvas>
+    </section>
+    <div>
+      <section class="karte" aria-labelledby="h-wette">
+        <h2 id="h-wette" data-t="wetteTitel"></h2>
+        <p class="frage" data-t="wetteFrage"></p>
+        <label for="tipp-regler"><span data-t="deinTipp"></span>: <span class="tipp" id="tipp-wert"></span></label>
+        <input type="range" id="tipp-regler" min="1" max="8" step="0.05" value="3">
+        <div class="reihe"><button class="knopf primaer" id="tipp-ab" type="button" data-t="tippAbgeben"></button></div>
+        <p class="meldung" id="tipp-meldung" aria-live="polite"></p>
+      </section>
+      <section class="karte" aria-labelledby="h-werfen">
+        <h2 id="h-werfen" data-t="werfenTitel"></h2>
+        <div class="reihe">
+          <button class="knopf" type="button" data-wurf="1">+1</button>
+          <button class="knopf" type="button" data-wurf="10">+10</button>
+          <button class="knopf" type="button" data-wurf="100">+100</button>
+          <button class="knopf" type="button" data-wurf="10000">+10 000</button>
+          <button class="knopf" type="button" id="regen" aria-pressed="false" data-t="regen"></button>
+          <button class="knopf" type="button" id="neu" data-t="neu"></button>
+        </div>
+        <ul class="ziele" id="ziele">
+          <li id="ziel1" data-t="ziel1"></li>
+          <li id="ziel2" data-t="ziel2"></li>
+          <li id="ziel3" data-t="ziel3"></li>
+        </ul>
+      </section>
+      <section class="karte" aria-labelledby="h-param">
+        <h2 id="h-param" data-t="paramTitel"></h2>
+        <label for="l-regler"><span data-t="laenge"></span> ℓ = <b id="l-wert"></b></label>
+        <input type="range" id="l-regler" min="0.2" max="3" step="0.1" value="2">
+        <label for="d-regler"><span data-t="abstand"></span> d = <b id="d-wert"></b></label>
+        <input type="range" id="d-regler" min="1" max="3" step="0.1" value="2">
+        <p class="hinweis" id="p-wert"></p>
+      </section>
+    </div>
+  </div>
+  <details class="mathe">
+    <summary data-t="matheTitel"></summary>
+    <div id="mathe-text"></div>
+  </details>
+</main>
+<script>
+"use strict";
+const TEXTE = {
+  de: {
+    titel: "Buffonsches Nadelproblem", untertitel: "Mit Zufall π bestimmen – Mathematische Stochastik",
+    feldTitel: "Wurffeld", feldAria: "Wurffeld mit parallelen Linien. Klicken oder Enter wirft eine Nadel.",
+    graphAria: "Konvergenzgraph: Schätzung von π über der Zahl der Nadeln, mit 95-%-Band",
+    nadeln: "Nadeln", treffer: "Treffer", schaetzung: "π-Schätzung", fehler: "Abweichung",
+    wetteTitel: "Deine Wette", wetteFrage: "Schätze π auf 2 Nachkommastellen genau (Abweichung < 0,005) – wie viele Nadeln brauchst du ungefähr, um das mit 95 % Sicherheit zu schaffen?",
+    deinTipp: "Dein Tipp", tippAbgeben: "Tipp abgeben", tippGesperrt: "Tipp steht",
+    tippErgebnis: "Nötig sind etwa {n} Nadeln (bei ℓ/d = {r}). Dein Tipp: {t} → {p} Punkte.",
+    tippSuper: " Hervorragend geschätzt!", tippNeu: "Neuer Tipp möglich nach „Neu“ oder geänderten Parametern.",
+    werfenTitel: "Nadeln werfen", regen: "Dauerregen", regenStop: "Stopp", neu: "Neu",
+    ziel1: "π ≈ 3,1 (Abweichung < 0,05)", ziel2: "π ≈ 3,14 (Abweichung < 0,005)", ziel3: "1 000 000 Nadeln geworfen",
+    zielErreicht: "Ziel erreicht: {z}",
+    paramTitel: "Versuchsaufbau", laenge: "Nadellänge", abstand: "Linienabstand",
+    pText: "Trefferwahrscheinlichkeit p = 2ℓ/(πd) ≈ {p}. Ändern startet den Versuch neu.",
+    punkte: "{p} Punkte", rekord: "Bester Tipp: {p}",
+    matheTitel: "Die Mathematik dahinter",
+    mathe: `<p>Georges-Louis Leclerc, Comte de Buffon, stellte 1733 die Frage: Wirft man eine Nadel der Länge ℓ zufällig auf einen Boden mit parallelen Linien im Abstand d (mit ℓ ≤ d), wie wahrscheinlich kreuzt sie eine Linie?</p>
+<p><b>Zwei Zufallsgrößen genügen:</b> der Abstand x des Nadelmittelpunkts zur nächsten Linie (gleichverteilt auf [0, d/2]) und der Winkel θ zwischen Nadel und Linien (gleichverteilt auf [0, π/2]). Die Nadel trifft genau dann, wenn x ≤ (ℓ/2)·sin θ. Die Trefferwahrscheinlichkeit ist der Anteil der Fläche unter dieser Kurve am Rechteck [0, π/2] × [0, d/2]:</p>
+<p class="formel">p = ( ∫<sub>0</sub><sup>π/2</sup> (ℓ/2)·sin θ dθ ) / ( (π/2)·(d/2) ) = 2ℓ / (π d)</p>
+<p><b>Umgekehrt gelesen:</b> Wirft man N Nadeln und zählt H Treffer, so ist H/N ≈ p nach dem Gesetz der großen Zahlen, also</p>
+<p class="formel">π ≈ 2ℓ·N / (d·H)</p>
+<p><b>Wie genau wird das?</b> H ist binomialverteilt, die relative Häufigkeit hat die Standardabweichung √(p(1−p)/N). Mit dem zentralen Grenzwertsatz und der Delta-Methode streut die π-Schätzung ungefähr mit</p>
+<p class="formel">σ(N) ≈ π · √( (1−p) / (N·p) )</p>
+<p>Das hellblaue Band im Graphen ist π ± 1,96·σ(N): Dort liegt die Schätzung in etwa 95 % aller Versuche. Damit die Abweichung mit 95 % Sicherheit unter ε = 0,005 bleibt, braucht man</p>
+<p class="formel">N ≈ (1,96·π)² · (1−p) / (p·ε²)</p>
+<p>Für ℓ = d sind das schon rund 870 000 Nadeln! Der Fehler schrumpft nur wie 1/√N: Für jede weitere korrekte Nachkommastelle braucht man etwa 100-mal so viele Würfe. Diese langsame Konvergenz ist typisch für alle <i>Monte-Carlo-Verfahren</i>. Längere Nadeln (ℓ nahe d) sind günstiger, weil dann (1−p)/p kleiner ist.</p>
+<p><b>Ein historischer Schummler:</b> Mario Lazzarini behauptete 1901, mit 3408 Würfen π ≈ 355/113 = 3,1415929… erhalten zu haben – sechs richtige Nachkommastellen. Nach obiger Rechnung ist das praktisch unmöglich; vermutlich hat er genau dann aufgehört, als der Bruch passte.</p>`
+  },
+  en: {
+    titel: "Buffon's needle problem", untertitel: "Finding π by chance – Mathematical Stochastics",
+    feldTitel: "Throwing area", feldAria: "Throwing area with parallel lines. Click or press Enter to throw a needle.",
+    graphAria: "Convergence graph: estimate of π against the number of needles, with 95% band",
+    nadeln: "Needles", treffer: "Hits", schaetzung: "π estimate", fehler: "Error",
+    wetteTitel: "Your bet", wetteFrage: "Estimate π to 2 decimal places (error < 0.005) – roughly how many needles do you need to manage this with 95% confidence?",
+    deinTipp: "Your guess", tippAbgeben: "Place bet", tippGesperrt: "Bet placed",
+    tippErgebnis: "You need about {n} needles (for ℓ/d = {r}). Your guess: {t} → {p} points.",
+    tippSuper: " Excellent estimate!", tippNeu: "New bet possible after “New” or changed parameters.",
+    werfenTitel: "Throw needles", regen: "Needle rain", regenStop: "Stop", neu: "New",
+    ziel1: "π ≈ 3.1 (error < 0.05)", ziel2: "π ≈ 3.14 (error < 0.005)", ziel3: "1,000,000 needles thrown",
+    zielErreicht: "Goal reached: {z}",
+    paramTitel: "Set-up", laenge: "Needle length", abstand: "Line spacing",
+    pText: "Hit probability p = 2ℓ/(πd) ≈ {p}. Changing restarts the experiment.",
+    punkte: "{p} points", rekord: "Best bet: {p}",
+    matheTitel: "The maths behind it",
+    mathe: `<p>In 1733 Georges-Louis Leclerc, Comte de Buffon, asked: if a needle of length ℓ is dropped at random onto a floor with parallel lines a distance d apart (with ℓ ≤ d), how likely is it to cross a line?</p>
+<p><b>Two random quantities suffice:</b> the distance x from the needle's midpoint to the nearest line (uniform on [0, d/2]) and the angle θ between needle and lines (uniform on [0, π/2]). The needle hits exactly when x ≤ (ℓ/2)·sin θ. The hit probability is the share of the area under this curve within the rectangle [0, π/2] × [0, d/2]:</p>
+<p class="formel">p = ( ∫<sub>0</sub><sup>π/2</sup> (ℓ/2)·sin θ dθ ) / ( (π/2)·(d/2) ) = 2ℓ / (π d)</p>
+<p><b>Read backwards:</b> throw N needles and count H hits. By the law of large numbers H/N ≈ p, hence</p>
+<p class="formel">π ≈ 2ℓ·N / (d·H)</p>
+<p><b>How accurate is this?</b> H is binomially distributed and the relative frequency has standard deviation √(p(1−p)/N). By the central limit theorem and the delta method, the estimate of π fluctuates by about</p>
+<p class="formel">σ(N) ≈ π · √( (1−p) / (N·p) )</p>
+<p>The light blue band in the graph is π ± 1.96·σ(N): the estimate lies inside it in about 95% of all experiments. For the error to stay below ε = 0.005 with 95% confidence you need</p>
+<p class="formel">N ≈ (1.96·π)² · (1−p) / (p·ε²)</p>
+<p>For ℓ = d that is already about 870,000 needles! The error only shrinks like 1/√N: every additional correct decimal costs about 100 times as many throws. This slow convergence is typical of all <i>Monte Carlo methods</i>. Longer needles (ℓ close to d) are better because (1−p)/p is smaller.</p>
+<p><b>A historical cheat:</b> in 1901 Mario Lazzarini claimed to have obtained π ≈ 355/113 = 3.1415929… from 3408 throws – six correct decimals. By the computation above this is practically impossible; presumably he stopped exactly when the fraction fit.</p>`
+  }
+};
+
+const PARAMS = new URLSearchParams(location.search);
+const SPRACHE = (() => {
+  const l = (PARAMS.get("lang") || navigator.language || "de").slice(0, 2).toLowerCase();
+  return TEXTE[l] ? l : "de";
+})();
+const T = TEXTE[SPRACHE];
+document.documentElement.lang = SPRACHE;
+document.title = T.titel;
+function t(k, v) { return (T[k] || k).replace(/\{(\w+)\}/g, (_, x) => (v && x in v) ? v[x] : ""); }
+const ZAHL = new Intl.NumberFormat(SPRACHE === "de" ? "de-DE" : "en-US");
+const fz = (x, d) => new Intl.NumberFormat(SPRACHE === "de" ? "de-DE" : "en-US", { minimumFractionDigits: d, maximumFractionDigits: d }).format(x);
+document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
+document.querySelectorAll("[data-t-aria]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.tAria)); });
+document.getElementById("mathe-text").innerHTML = T.mathe;
+
+const BEWEGUNG = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = id => document.getElementById(id);
+const SPEICHER = "spiel-buffon-nadel-rekord";
+function lies(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function schreib(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* privat */ } }
+
+let zufall = Math.random;
+if (PARAMS.get("demo") === "1") {
+  let s = 12345;
+  zufall = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let x = Math.imul(s ^ s >>> 15, 1 | s); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
+}
+
+function farben() {
+  const s = getComputedStyle(document.documentElement);
+  const g = n => s.getPropertyValue(n).trim();
+  return { blau: g("--blau"), hell: g("--blau-hell"), text: g("--text"), schwach: g("--schwach"), grund: g("--grund"),
+    kachel: g("--kachel"), rahmen: g("--rahmen"), akzent2: g("--akzent2"), linie: g("--linie"), gut: g("--gut") };
+}
+let F = farben();
+function bereite(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w: r.width, h: r.height };
+}
+
+// ---------- Zustand ----------
+const WELT_B = 12;          // Breite des Feldes in Längeneinheiten
+const MAX_ZEICHNEN = 1500;  // so viele Nadeln werden gezeichnet
+const S = { l: 2, d: 2, n: 0, h: 0, nadeln: [], verlauf: [], naechste: 1, tipp: null, regen: false, ziele: [false, false, false] };
+let punkte = 0;
+let rekord = Number(lies(SPEICHER)) || 0;
+
+function wahrscheinlichkeit() { return 2 * S.l / (Math.PI * S.d); }
+function schaetzung() { return S.h > 0 ? 2 * S.l * S.n / (S.d * S.h) : NaN; }
+function benoetigt() { const p = wahrscheinlichkeit(); return Math.pow(1.96 * Math.PI, 2) * (1 - p) / (p * 0.005 * 0.005); }
+
+function zuruecksetzen() {
+  S.n = 0; S.h = 0; S.nadeln = []; S.verlauf = []; S.naechste = 1; S.tipp = null; S.ziele = [false, false, false];
+  stoppeRegen();
+  $("tipp-ab").disabled = false; $("tipp-ab").textContent = t("tippAbgeben"); $("tipp-regler").disabled = false;
+  $("tipp-meldung").textContent = ""; $("tipp-meldung").className = "meldung";
+  aktualisiere(true);
+}
+
+// Eine Nadel: Mittelpunkt (x, y) in Welt-Einheiten, Winkel th. Linien senkrecht bei x = k·d.
+function wirf(anzahl, ort) {
+  const l = S.l, d = S.d, hoehe = WELT_B * feldVerh;
+  const zeichneAb = anzahl - MAX_ZEICHNEN;
+  for (let i = 0; i < anzahl; i++) {
+    let x, y;
+    if (ort) { x = ort.x; y = ort.y; } else { x = zufall() * WELT_B; y = zufall() * hoehe; }
+    const th = zufall() * Math.PI;
+    const dx = 0.5 * l * Math.cos(th);
+    const treffer = Math.floor((x - dx) / d) !== Math.floor((x + dx) / d);
+    S.n++; if (treffer) S.h++;
+    if (i >= zeichneAb) { S.nadeln.push([x, y, th, treffer]); }
+    if (S.n >= S.naechste) {
+      const e = schaetzung();
+      if (isFinite(e)) S.verlauf.push([S.n, e]);
+      S.naechste = S.n < 200 ? S.n + 1 : Math.ceil(S.n * 1.02);
+    }
+  }
+  if (S.nadeln.length > MAX_ZEICHNEN) S.nadeln.splice(0, S.nadeln.length - MAX_ZEICHNEN);
+  pruefeZiele();
+  aktualisiere(false);
+}
+
+function pruefeZiele() {
+  const e = schaetzung(), f = Math.abs(e - Math.PI);
+  const neu = [S.n >= 30 && f < 0.05, S.n >= 300 && f < 0.005, S.n >= 1e6];
+  const namen = ["ziel1", "ziel2", "ziel3"];
+  neu.forEach((ok, i) => {
+    if (ok && !S.ziele[i]) { S.ziele[i] = true; ansage(t("zielErreicht", { z: t(namen[i]) })); }
+  });
+}
+function ansage(txt) { const m = $("ansage"); m.textContent = ""; setTimeout(() => { m.textContent = txt; }, 30); }
+
+// ---------- Zeichnen ----------
+let feldVerh = 7 / 16;
+function zeichneFeld() {
+  const c = $("feld"), { ctx, w, h } = bereite(c);
+  feldVerh = h / w;
+  const s = w / WELT_B;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = F.linie; ctx.lineWidth = 1.5;
+  for (let x = 0; x <= WELT_B + 1e-9; x += S.d) { const px = Math.round(x * s) + 0.5; ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke(); }
+  const n = S.nadeln.length;
+  ctx.lineCap = "round";
+  ctx.lineWidth = n > 600 ? 1 : 2;
+  for (let i = 0; i < n; i++) {
+    const [x, y, th, tr] = S.nadeln[i];
+    const dx = 0.5 * S.l * Math.cos(th) * s, dy = 0.5 * S.l * Math.sin(th) * s;
+    const alt = (n - i) / n;
+    ctx.globalAlpha = n > 300 ? Math.max(0.25, 1 - alt * 0.75) : 1;
+    ctx.strokeStyle = tr ? F.akzent2 : F.blau;
+    ctx.beginPath(); ctx.moveTo(x * s - dx, y * s - dy); ctx.lineTo(x * s + dx, y * s + dy); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (n) {
+    const [x, y, th, tr] = S.nadeln[n - 1];
+    const dx = 0.5 * S.l * Math.cos(th) * s, dy = 0.5 * S.l * Math.sin(th) * s;
+    ctx.lineWidth = 4; ctx.strokeStyle = tr ? F.akzent2 : F.blau;
+    ctx.beginPath(); ctx.moveTo(x * s - dx, y * s - dy); ctx.lineTo(x * s + dx, y * s + dy); ctx.stroke();
+  }
+  // Legende
+  ctx.font = "12px system-ui, sans-serif"; ctx.textBaseline = "top";
+  const leg = SPRACHE === "de" ? ["Treffer", "kein Treffer"] : ["hit", "miss"];
+  const b0 = ctx.measureText(leg[0]).width, b1 = ctx.measureText(leg[1]).width;
+  ctx.fillStyle = F.kachel; ctx.globalAlpha = 0.9; ctx.fillRect(6, 6, b0 + b1 + 70, 20); ctx.globalAlpha = 1;
+  ctx.fillStyle = F.akzent2; ctx.fillRect(12, 14, 14, 3); ctx.fillStyle = F.text; ctx.fillText(leg[0], 30, 9);
+  const x1 = 30 + b0 + 14;
+  ctx.fillStyle = F.blau; ctx.fillRect(x1, 14, 14, 3); ctx.fillStyle = F.text; ctx.fillText(leg[1], x1 + 18, 9);
+}
+
+function zeichneGraph() {
+  const c = $("graph"), { ctx, w, h } = bereite(c);
+  ctx.clearRect(0, 0, w, h);
+  const L = 40, R = 10, O = 8, U = 22;
+  const nMax = Math.max(1000, S.n * 1.3);
+  const lx = n => L + (Math.log10(n) / Math.log10(nMax)) * (w - L - R);
+  const yMin = 2.6, yMax = 3.7;
+  const ly = v => O + (yMax - Math.min(yMax, Math.max(yMin, v))) / (yMax - yMin) * (h - O - U);
+  // Band
+  const p = wahrscheinlichkeit(), k = Math.PI * Math.sqrt((1 - p) / p) * 1.96;
+  ctx.fillStyle = F.hell; ctx.beginPath();
+  const schritte = 120;
+  for (let i = 0; i <= schritte; i++) { const n = Math.pow(nMax, i / schritte); ctx.lineTo(lx(n), ly(Math.PI + k / Math.sqrt(n))); }
+  for (let i = schritte; i >= 0; i--) { const n = Math.pow(nMax, i / schritte); ctx.lineTo(lx(n), ly(Math.PI - k / Math.sqrt(n))); }
+  ctx.closePath(); ctx.fill();
+  // Achsen
+  ctx.strokeStyle = F.rahmen; ctx.lineWidth = 1; ctx.fillStyle = F.schwach;
+  ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "right";
+  for (const v of [2.8, 3.0, 3.2, 3.4, 3.6]) { ctx.beginPath(); ctx.moveTo(L, ly(v)); ctx.lineTo(w - R, ly(v)); ctx.stroke(); ctx.fillText(fz(v, 1), L - 4, ly(v)); }
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (let e = 0; Math.pow(10, e) <= nMax; e++) {
+    const x = lx(Math.pow(10, e)); ctx.beginPath(); ctx.moveTo(x, O); ctx.lineTo(x, h - U); ctx.stroke();
+    ctx.fillText(e === 0 ? "1" : "10" + "⁰¹²³⁴⁵⁶⁷⁸⁹"[e], x, h - U + 4);
+  }
+  // π-Linie
+  ctx.strokeStyle = F.gut; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(L, ly(Math.PI)); ctx.lineTo(w - R, ly(Math.PI)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = F.gut; ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillText("π", w - R - 10, ly(Math.PI) - 2);
+  // Verlauf
+  if (S.verlauf.length) {
+    ctx.strokeStyle = F.blau; ctx.lineWidth = 2; ctx.beginPath();
+    S.verlauf.forEach(([n, e], i) => { const x = lx(n), y = ly(e); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.stroke();
+    const [n, e] = S.verlauf[S.verlauf.length - 1];
+    ctx.fillStyle = F.blau; ctx.beginPath(); ctx.arc(lx(n), ly(e), 3.5, 0, 7); ctx.fill();
+  }
+  // Tipp-Markierung
+  if (S.tipp) {
+    const x = lx(Math.min(S.tipp, nMax)); ctx.strokeStyle = F.akzent2; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(x, O); ctx.lineTo(x, h - U); ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+
+function aktualisiere(alles) {
+  $("w-n").textContent = ZAHL.format(S.n);
+  $("w-h").textContent = ZAHL.format(S.h);
+  const e = schaetzung();
+  $("w-pi").textContent = isFinite(e) ? fz(e, 4) : "–";
+  $("w-f").textContent = isFinite(e) ? fz(Math.abs(e - Math.PI), 4) : "–";
+  ["ziel1", "ziel2", "ziel3"].forEach((z, i) => $(z).classList.toggle("erreicht", S.ziele[i]));
+  $("l-wert").textContent = fz(S.l, 1); $("d-wert").textContent = fz(S.d, 1);
+  $("p-wert").textContent = t("pText", { p: fz(wahrscheinlichkeit(), 3) });
+  $("punkte").textContent = t("punkte", { p: ZAHL.format(punkte) });
+  $("rekord").textContent = rekord ? t("rekord", { p: rekord }) : "";
+  zeichneAlles();
+}
+let geplant = false;
+function zeichneAlles() {
+  if (geplant) return; geplant = true;
+  requestAnimationFrame(() => { geplant = false; zeichneFeld(); zeichneGraph(); });
+}
+
+// ---------- Tipp ----------
+function tippWert() { const v = Math.pow(10, Number($("tipp-regler").value)); const g = Math.pow(10, Math.floor(Math.log10(v)) - 1); return Math.round(v / g) * g; }
+function zeigeTipp() { $("tipp-wert").textContent = ZAHL.format(tippWert()); }
+$("tipp-regler").addEventListener("input", zeigeTipp);
+$("tipp-ab").addEventListener("click", () => {
+  const g = tippWert(), n = benoetigt();
+  const pkt = Math.round(100 * Math.max(0, 1 - Math.abs(Math.log10(g / n)) / 1.5));
+  S.tipp = g; punkte += pkt;
+  if (pkt > rekord && PARAMS.get("demo") !== "1") { rekord = pkt; schreib(SPEICHER, String(rekord)); }
+  const nRund = Math.round(n / 1000) * 1000;
+  const m = $("tipp-meldung");
+  m.textContent = t("tippErgebnis", { n: ZAHL.format(nRund), r: fz(S.l / S.d, 2), t: ZAHL.format(g), p: pkt }) + (pkt >= 80 ? t("tippSuper") : "") + " " + t("tippNeu");
+  m.className = "meldung " + (pkt >= 50 ? "gut" : "schlecht");
+  $("tipp-ab").disabled = true; $("tipp-ab").textContent = t("tippGesperrt"); $("tipp-regler").disabled = true;
+  aktualisiere(false);
+});
+
+// ---------- Werfen ----------
+document.querySelectorAll("[data-wurf]").forEach(b => b.addEventListener("click", () => wirf(Number(b.dataset.wurf))));
+$("neu").addEventListener("click", zuruecksetzen);
+let regenId = 0;
+function stoppeRegen() { S.regen = false; cancelAnimationFrame(regenId); $("regen").setAttribute("aria-pressed", "false"); $("regen").textContent = t("regen"); }
+$("regen").addEventListener("click", () => {
+  if (S.regen) { stoppeRegen(); return; }
+  if (!BEWEGUNG) { wirf(1000000); return; }
+  S.regen = true; $("regen").setAttribute("aria-pressed", "true"); $("regen").textContent = t("regenStop");
+  let schub = 50;
+  const schritt = () => {
+    if (!S.regen) return;
+    wirf(schub); schub = Math.min(40000, Math.ceil(schub * 1.08));
+    if (S.n >= 1e7) { stoppeRegen(); return; }
+    regenId = requestAnimationFrame(schritt);
+  };
+  regenId = requestAnimationFrame(schritt);
+});
+const feld = $("feld");
+feld.addEventListener("click", ev => {
+  const r = feld.getBoundingClientRect(), s = r.width / WELT_B;
+  wirf(1, { x: (ev.clientX - r.left) / s, y: (ev.clientY - r.top) / s });
+});
+feld.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); wirf(1); } });
+
+// ---------- Parameter ----------
+function parameter(ev) {
+  let l = Number($("l-regler").value), d = Number($("d-regler").value);
+  if (l > d) { if (ev && ev.target.id === "d-regler") { l = d; $("l-regler").value = l; } else { d = l; $("d-regler").value = d; } }
+  S.l = l; S.d = d; zuruecksetzen();
+}
+$("l-regler").addEventListener("input", parameter);
+$("d-regler").addEventListener("input", parameter);
+
+// Ansage-Element für Bildschirmleser
+const ans = document.createElement("p"); ans.id = "ansage"; ans.className = "sr"; ans.setAttribute("aria-live", "polite"); document.body.appendChild(ans);
+
+new ResizeObserver(zeichneAlles).observe(feld);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { F = farben(); zeichneAlles(); });
+zeigeTipp();
+parameter();
+if (PARAMS.get("demo") === "1") {
+  $("tipp-regler").value = "5.6"; zeigeTipp(); $("tipp-ab").click();
+  wirf(25); for (let i = 0; i < 40; i++) wirf(Math.ceil(30 * Math.pow(1.2, i)));
+}
+</script>
+</body>
+</html>
